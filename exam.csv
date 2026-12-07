@@ -1,0 +1,132 @@
+import findspark
+findspark.init()
+
+import pyspark
+import numpy as np 
+from pyspark.sql import SparkSession
+from pyspark.sql.functions import *
+from pyspark.sql.types import IntegerType
+from pyspark.ml.evaluation import *
+from pyspark.ml.feature import VectorAssembler
+
+spark = SparkSession.builder.appName('df').getOrCreate()
+df = spark.read.csv('path').na.fill(value="0")
+df.show()
+
+
+df = df.dropDuplicates()
+
+df = df.withColumn('insulin',translate('Insulin','?',''))
+
+
+df = df.withColumn("insulin",df["insulin"].cast(IntegerType()))
+df.printSchema()
+
+
+
+mean_insulin= df.groupby().mean('Insulin').first()[0]
+df= df.withColumn("insulin",translate(0,mean_insulin))
+
+
+df.select(max("insulin")).show()
+
+
+# Filtering
+
+df.filter(df.age > 50).show()
+
+
+df.filter((df.age >50) &  (df.insulin < 30)).show()
+ 
+df.filter(df.insulin == 50).show()
+
+
+df.filter(df['Outcome']==0).groupby("Outcome").mean("Age").show()
+
+# Train test split
+
+splits = df.randomSplit([0.7,0.3])
+train = splits[0]
+test = splits[1]
+
+
+# converting multiple columns into 1 feature
+
+feature= VectorAssembler(inputCols=['','','','',], outputCol="features")
+df = feature.transform(df)
+
+
+# ML Models
+
+from pyspark.ml.classification import *
+
+lr = LogisticRegression(featuresCol = "features",labelCol="outcome")
+lr_model = lr.fit(train)
+
+
+prediction = lr_model.transform(test)
+evaluation_report("Outcome",prediction)
+
+
+# Evaluation
+
+evaluator = MulticlassClassificationEvaluator(
+    labelCol="Outcome",
+    predictionCol="prediction",
+    metricName="accuracy"
+)
+
+accuracy = evaluator.evaluate(predictions)
+print("Accuracy:", accuracy)
+
+
+
+evaluator = MulticlassClassificationEvaluator(
+    labelCol="Outcome",
+    predictionCol="prediction",
+    metricName="precisionByLabel",
+    metricLabel=1.0
+)
+
+precision = evaluator.evaluate(predictions)
+print("Precision:", precision)
+
+
+evaluator = MulticlassClassificationEvaluator(
+    labelCol="Outcome",
+    predictionCol="prediction",
+    metricName="recallByLabel",
+    metricLabel=1.0
+)
+recall = evaluator.evaluate(predictions)
+print("Recall:", recall)
+
+
+evaluator = MulticlassClassificationEvaluator(
+    labelCol="Outcome",
+    predictionCol="prediction",
+    metricName="f1"
+)
+
+f1_score = evaluator.evaluate(predictions)
+print("F1 Score:", f1_score)
+
+
+evaluator = BinaryClassificationEvaluator(
+    labelCol="Outcome",
+    rawPredictionCol="rawPrediction",
+    metricName="areaUnderROC"
+)
+
+auc = evaluator.evaluate(predictions)
+print("AUC:", auc)
+
+
+evaluator = BinaryClassificationEvaluator(
+    labelCol="Outcome",
+    rawPredictionCol="rawPrediction",
+    metricName="areaUnderPR"
+)
+
+pr_auc = evaluator.evaluate(predictions)
+print("PR AUC:", pr_auc)
